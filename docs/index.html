@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PySNF: Python Spherical Near-Field to Far-Field Transformation</title>
+<meta name="description" content="PySNF (Python Spherical Near-Field): open-source Python library for probe-corrected spherical near-field to far-field transformation of antenna measurements, following Hansen (1988). pip install pysnf.">
+<link rel="canonical" href="https://cuttyusa66.github.io/PySNF/">
+<meta property="og:title" content="PySNF: Python Spherical Near-Field">
+<meta property="og:description" content="PySNF (Python Spherical Near-Field): open-source Python library for probe-corrected spherical near-field to far-field transformation of antenna measurements, following Hansen (1988). pip install pysnf.">
+<meta property="og:url" content="https://cuttyusa66.github.io/PySNF/">
+<meta property="og:type" content="website">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "SoftwareSourceCode",
+ "name": "PySNF", "description": "PySNF (Python Spherical Near-Field): open-source Python library for probe-corrected spherical near-field to far-field transformation of antenna measurements, following Hansen (1988). pip install pysnf.",
+ "codeRepository": "https://github.com/cuttyusa66/PySNF", "programmingLanguage": "Python",
+ "license": "https://opensource.org/licenses/MIT", "version": "1.2.0",
+ "author": {"@type": "Person", "name": "Ryan Cutshall"},
+ "sameAs": ["https://pypi.org/project/pysnf/", "https://github.com/cuttyusa66/PySNF", "https://sourceforge.net/projects/pysnf/"]}
+</script>
+<style>
+:root { --fg:#1f2328; --muted:#59636e; --bg:#fff; --code:#f6f8fa; --line:#d1d9e0; --link:#0969da; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg:#e6edf3; --muted:#9198a1; --bg:#0d1117; --code:#161b22; --line:#30363d; --link:#4493f8; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; }
+header, main, footer { max-width:860px; margin:0 auto; padding:0 20px; }
+header { padding-top:40px; padding-bottom:16px; border-bottom:1px solid var(--line); }
+header h1 { margin:0; font-size:2.4em; }
+header p { margin:4px 0 16px; color:var(--muted); font-size:1.1em; }
+nav a { display:inline-block; margin:0 8px 8px 0; padding:6px 14px; border:1px solid var(--line);
+  border-radius:6px; text-decoration:none; color:var(--fg); font-weight:600; }
+nav a:hover { border-color:var(--link); color:var(--link); }
+a { color:var(--link); }
+h2 { margin-top:2em; padding-bottom:.3em; border-bottom:1px solid var(--line); }
+code { font:.9em ui-monospace,SFMono-Regular,Consolas,monospace; background:var(--code);
+  padding:.15em .35em; border-radius:4px; }
+pre { background:var(--code); padding:14px; border-radius:6px; overflow-x:auto; line-height:1.45; }
+pre code { padding:0; background:none; }
+table { border-collapse:collapse; display:block; overflow-x:auto; }
+th, td { border:1px solid var(--line); padding:6px 12px; text-align:left; vertical-align:top; }
+footer { margin-top:48px; padding-top:16px; padding-bottom:40px; border-top:1px solid var(--line);
+  color:var(--muted); font-size:.9em; }
+</style>
+</head>
+<body>
+<header>
+<h1>PySNF</h1>
+<p>Python Spherical Near-Field: probe-corrected spherical near-field to far-field transformation for antenna measurements.</p>
+<nav>
+<a href="https://github.com/cuttyusa66/PySNF">GitHub repository</a>
+<a href="https://pypi.org/project/pysnf/">PyPI: pip install pysnf</a>
+<a href="https://github.com/cuttyusa66/PySNF/releases">Releases</a>
+</nav>
+</header>
+<main>
+<p><strong>Py</strong>thon <strong>S</strong>pherical <strong>N</strong>ear-<strong>F</strong>ield: a single-file library for
+spherical near-field to far-field transformation of antenna measurement
+data, implementing the SNIFT-style algorithm from Hansen [1].</p>
+<p>Version 1.2.0 — adds opt-in gain normalization of the probe pattern and
+of the far-field output (see
+<a href="#gain-normalized-ideal-transform">Gain-normalized (ideal) transform</a>).
+Version 1.1.0 added latitude (sin θ) and Maximum Fourier Content (MFC)
+sampling grids, and fixed a loss of accuracy above N ≈ 86 (see
+<a href="#whats-new-in-110">What's new in 1.1.0</a>).</p>
+<h2 id="installation">Installation</h2>
+<p>Install from <a href="https://pypi.org/project/pysnf/">PyPI</a>:</p>
+<pre><code>pip install pysnf
+</code></pre>
+<p>This installs <code>pysnf</code> and the optional G/T helpers, <code>pysnf_gt</code>.  For
+the plotting helper, use <code>pip install "pysnf[plot]"</code> to pull in
+<code>matplotlib</code> as well.</p>
+<p>PySNF is also still a single module (<code>pysnf.py</code>): you can instead drop
+it into your project, or add the containing directory to <code>PYTHONPATH</code>.
+<code>pysnf_gt.py</code> imports <code>pysnf</code>; copy it alongside if you need it.  The
+example data file used below, <code>wr284_horn_Tsmn.csv</code>, is in the
+<a href="https://github.com/cuttyusa66/PySNF">GitHub repository</a> and is not
+installed by <code>pip</code>.</p>
+<p>Dependencies:</p>
+<ul>
+<li>Python 3.10+</li>
+<li><code>numpy</code></li>
+<li><code>scipy</code> (uses <code>scipy.special.assoc_legendre_p_all</code>, requires
+  SciPy &gt;= 1.15)</li>
+<li><code>matplotlib</code> (optional — only needed for
+  <code>plot_spherical_wave_coefficients_mag_db</code>; lazy-imported)</li>
+</ul>
+<h2 id="quick-start">Quick start</h2>
+<p>Full probe-corrected round trip on a realistic antenna: load the
+spherical-wave coefficients of a WR-284 standard-gain pyramidal horn
+at 3.95 GHz (shipped as <a href="https://github.com/cuttyusa66/PySNF/blob/trunk/wr284_horn_Tsmn.csv">wr284_horn_Tsmn.csv</a>,
+obtained via full-wave electromagnetic simulation), simulate the
+probe signal at a finite measurement radius via the SNF transmission
+formula, then recover the antenna coefficients with the
+probe-corrected inverse transform:</p>
+<pre><code class="language-python">import numpy as np
+import pysnf as sf
+
+# ---- Antenna T_smn: load the WR-284 horn from CSV --------------------
+# Columns in the CSV: n, m, s, Re_T, Im_T (triangle-valid modes only).
+raw = np.loadtxt('wr284_horn_Tsmn.csv', delimiter=',', skiprows=5)
+n_idx, m_idx, s_idx = raw[:, 0].astype(int), raw[:, 1].astype(int), raw[:, 2].astype(int)
+n_max = int(n_idx.max())
+m_max = n_max                                       # triangle storage: |m| &lt;= n
+T_ant = np.zeros((n_max, 2*m_max + 1, 2), dtype='complex128')
+T_ant[n_idx - 1, m_idx + m_max, s_idx - 1] = raw[:, 3] + 1j*raw[:, 4]
+
+# ---- Probe T_smn: short +x electric Hertzian dipole ------------------
+T_probe = np.zeros((1, 3, 2), dtype='complex128')
+T_probe[0, 1 + (-1), 1] = +np.sqrt(2.0)/2.0
+T_probe[0, 1 + (+1), 1] = -np.sqrt(2.0)/2.0
+
+# Convert the probe's transmitting T to receiving R_p (Hansen (5.67),
+# (2.104)); transmission_formula wants the (sigma, mu, nu) layout.
+R_probe = sf.reciprocity(sf.rotate_wavecoeffs_about_axis(T_probe, 'x'))
+r_p = np.swapaxes(R_probe, 0, 2)
+
+# ---- Forward SNF transmission at a realistic measurement radius -----
+kA = 100.0                       # probe-to-origin distance * wavenumber
+dT = dP = 2.0                    # scan grid, degrees
+thetas = np.linspace(0.0, np.pi, int(round(180.0/dT)) + 1)
+phis = np.linspace(0.0, 2.0*np.pi, int(round(360.0/dP)), endpoint=False)
+T_grid, P_grid = np.meshgrid(thetas, phis, indexing='ij')
+
+# Probe signal at chi = 0 (theta-pol arm) and chi = pi/2 (phi-pol arm).
+E_theta = sf.transmission_formula(T_ant, 0.0,     T_grid, P_grid, r_p=r_p, ka=kA)
+E_phi   = sf.transmission_formula(T_ant, np.pi/2, T_grid, P_grid, r_p=r_p, ka=kA)
+scan = {'E_theta': E_theta, 'E_phi': E_phi, 'dT': dT, 'dP': dP}
+
+# ---- Probe-corrected recovery of the antenna coefficients ------------
+# field2wavecoeffs takes the probe as its own measured far-field pattern.
+pE_theta, pE_phi = sf.wavecoeffs2farfield_uniform(T_probe, dT, dP)
+probe_scan = {'E_theta': pE_theta, 'E_phi': pE_phi, 'dT': dT, 'dP': dP}
+
+T_ant_recovered = sf.field2wavecoeffs(scan, probe=probe_scan, probe_pol='x',
+                                      ka=kA, n_max=n_max, m_max=m_max)
+
+print('relative max error =',
+      np.max(np.abs(T_ant_recovered - T_ant)) / np.max(np.abs(T_ant)))
+</code></pre>
+<p>Expected output: <code>relative max error ~ 1e-15</code> — the round trip
+recovers the horn's modes to numerical precision.</p>
+<p>For the end-to-end <strong>measurement</strong> path — go from a measured scan on
+a sphere of radius A directly to the test antenna's far field — use
+the one-shot helper:</p>
+<pre><code class="language-python">farfield = sf.nearfield2farfield(nearfield, dtheta_out, dphi_out,
+                                 probe=probe_scan, probe_pol='x', ka=k*A)
+</code></pre>
+<p>where <code>nearfield</code> is the measured probe signal and <code>probe_scan</code> is the
+probe's own measured far-field pattern, both as dicts with keys
+<code>'E_theta'</code>, <code>'E_phi'</code>, <code>'dT'</code>, <code>'dP'</code> (probe signal at chi = 0 and
+chi = pi/2, plus theta/phi sampling intervals in degrees).</p>
+<p>For the ideal dipole-probe limit (no custom probe, <code>ka = inf</code>), the
+minimum synthesize + recover round trip in the self-test at the bottom
+of <code>pysnf.py</code> remains the shortest example.</p>
+<h2 id="latitude-and-mfc-sampling">Latitude and MFC sampling</h2>
+<p>A uniform scan takes the same number of phi samples on every theta
+ring, which oversamples the rings near the poles.  A <em>latitude</em> grid
+keeps the same rings but thins the phi samples ring by ring.  PySNF
+supports two rules for the per-ring count:</p>
+<ul>
+<li><code>'latitude'</code> — the classical sin θ weighting (Hansen [1],
+  pp. 128-130): the equator count <code>2M + 1</code> scaled by sin θ.</li>
+<li><code>'mfc'</code> — the Maximum Fourier Content rule of Cutshall &amp; Lawrence [2],
+  Eq. (15), which keeps aliasing below -100 dB for any antenna of the
+  same <code>N</code>.</li>
+</ul>
+<p><code>sampling_grid</code> generates the sample locations, and <code>field2wavecoeffs</code>
+(or <code>nearfield2farfield</code>) accepts the scan through its <code>sampling</code>
+argument.  Continuing from the Quick start (<code>T_ant</code>, <code>n_max</code>, <code>m_max</code>):</p>
+<pre><code class="language-python"># ---- Where to sample ------------------------------------------------
+grid = sf.sampling_grid(n_max, m_max, sampling='mfc')   # or 'latitude'
+print(grid['n_points'], 'points;', grid['ring_counts'][:4], '... per ring')
+
+# ---- Probe signal at those points -----------------------------------
+# Here: simulated with an ideal far-field dipole probe.  In a measurement
+# these are the chi = 0 and chi = pi/2 probe signals at each point.
+k_theta, k_phi = sf.wavecoeffs2farfield(T_ant, np.deg2rad(grid['theta']),
+                                        np.deg2rad(grid['phi']))
+scan = {'theta': grid['theta'], 'phi': grid['phi'],     # degrees
+        'E_theta': np.sqrt(6.0)/4.0 * k_theta,          # dipole-probe scaling
+        'E_phi':   np.sqrt(6.0)/4.0 * k_phi}
+
+# ---- Recover the coefficients ---------------------------------------
+T_mfc = sf.field2wavecoeffs(scan, n_max=n_max, m_max=m_max, sampling='mfc')
+print('relative max error =',
+      np.max(np.abs(T_mfc - T_ant)) / np.max(np.abs(T_ant)))
+</code></pre>
+<p>Expected output: 2842 points (the uniform grid needs 3444) and a
+relative max error of order 1e-15.</p>
+<p>A latitude / MFC scan is four flat 1-D arrays of equal length, one
+entry per sample point: <code>'theta'</code> and <code>'phi'</code> (degrees), <code>'E_theta'</code> and
+<code>'E_phi'</code>.  The samples may be in any order; rings are found by grouping
+on theta.  What is required (and checked, with an error naming the
+offending ring):</p>
+<ul>
+<li>ring thetas equally spaced from 0 to 180 degrees, poles included;</li>
+<li>on each ring, phi equally spaced over 360 degrees starting at phi = 0;</li>
+<li>at least 3 samples per ring.</li>
+</ul>
+<p>Each ring is Fourier-interpolated in phi onto a common uniform grid and
+the standard transform is applied, so <code>'latitude'</code> and <code>'mfc'</code> scans are
+processed identically; the two names differ only in <code>sampling_grid</code>.</p>
+<p>Choosing between them: the sin θ grid has fewer points but is an inexact
+scheme.  On the shipped horn it leaves about -72 dB of aliasing, and for
+a directive antenna pointed at the horizon it fails outright (about
+-25 dB at N = 40).  The MFC grid recovers both to better than -200 dB.
+Both figures are reproduced by the self-test.</p>
+<h2 id="gain-normalized-ideal-transform">Gain-normalized (ideal) transform</h2>
+<p>By default every far-field array PySNF reads or writes is the signal of
+an infinitely remote Hertzian-dipole probe, <code>W = (√6/4)·K</code>, not the
+absolute far-field pattern <code>K</code> itself (<code>|K|²</code> is gain for
+power-normalized coefficients).  That is 4.26 dB below gain, and it
+applies in two places:</p>
+<ul>
+<li>the <strong>output</strong> of <code>wavecoeffs2farfield_uniform</code> / <code>nearfield2farfield</code>;</li>
+<li>the <strong>probe pattern</strong> passed as <code>probe=</code> to <code>field2wavecoeffs</code> /
+  <code>nearfield2farfield</code>.</li>
+</ul>
+<p>Two opt-in arguments switch each to <code>K</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>On</th>
+<th><code>'dipole'</code> (default)</th>
+<th><code>'gain'</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>normalization</code></td>
+<td><code>wavecoeffs2farfield_uniform</code>, <code>nearfield2farfield</code></td>
+<td>output is <code>(√6/4)·K</code></td>
+<td>output is <code>K</code></td>
+</tr>
+<tr>
+<td><code>probe_normalization</code></td>
+<td><code>field2wavecoeffs</code>, <code>nearfield2farfield</code></td>
+<td>probe pattern is <code>(√6/4)·K_p</code></td>
+<td>probe pattern is <code>K_p</code> (gain-normalized)</td>
+</tr>
+</tbody>
+</table>
+<p>With both set to <code>'gain'</code> the transform adds no scaling of its own to
+the measured data — an <em>ideal</em> SNF-to-FF transform in the sense of [3],
+which is what absolute quantities such as G/T need.  The scan itself is
+never rescaled.</p>
+<p>The Appendix of [3] gives a closed-form check: a z-directed Hertzian
+dipole measured with a Hertzian-dipole probe must come out at exactly
+1.76 dBi, at any measurement distance.</p>
+<pre><code class="language-python">import numpy as np
+import pysnf as sf
+
+kA = 10.0
+dT = dP = 5.0
+thetas = np.linspace(0.0, np.pi, int(round(180.0/dT)) + 1)
+phis = np.linspace(0.0, 2.0*np.pi, int(round(360.0/dP)), endpoint=False)
+T, P = np.meshgrid(thetas, phis, indexing='ij')
+
+# Probe signal, [3] Eq. (26): chi = 0 (theta-pol) and chi = pi/2 (phi-pol).
+w = 0.75*np.exp(1j*kA)*(-1j/kA + 1/kA**2 + 1j/kA**3)*np.sin(T)
+nearfield = {'E_theta': w, 'E_phi': np.zeros_like(w), 'dT': dT, 'dP': dP}
+
+# Gain-normalized pattern of the x'-polarized dipole probe, [3] Eq. (27).
+probe = {'E_theta': np.sqrt(6)/2*np.cos(T)*np.cos(P),
+         'E_phi':  -np.sqrt(6)/2*np.sin(P), 'dT': dT, 'dP': dP}
+
+ff = sf.nearfield2farfield(nearfield, dT, dP, probe=probe, probe_pol='x', ka=kA,
+                           n_max=3, m_max=3, nu_max=1,
+                           normalization='gain', probe_normalization='gain')
+gain = np.abs(ff['E_theta'])**2 + np.abs(ff['E_phi'])**2
+print('peak gain = {:.4f} dBi'.format(10*np.log10(gain.max())))
+</code></pre>
+<p>Expected output: <code>peak gain = 1.7609 dBi</code>.  With the defaults the same
+call reports −6.76 dB: one factor of √6/4 from the probe pattern and one
+from the output.</p>
+<p>Two things to keep in mind:</p>
+<ul>
+<li><strong>Probe roll.</strong> <code>'E_theta'</code> is the signal at χ = 0, where the probe's
+  x′ axis lies along θ̂, and <code>'E_phi'</code> the signal at χ = π/2 (x′ along φ̂,
+  y′ along −θ̂).  The probe pattern is always given in the probe's own
+  frame.  For a y′-polarized probe ([3] Eq. (28)) the scan above
+  therefore becomes <code>'E_theta': 0, 'E_phi': -w</code>; leaving <code>w</code> under
+  <code>'E_theta'</code> gives a wrong answer without any error.</li>
+<li><strong>Phase.</strong> [3] Eqs. (27)-(28) equal <code>i·K</code> of the Hertzian-dipole
+  coefficients PySNF takes from Hansen [1].  A constant phase on the probe
+  pattern appears, conjugated, on the recovered coefficients; magnitudes
+  and gain are unaffected.</li>
+</ul>
+<h2 id="gt-measurements-pysnf_gtpy">G/T measurements (<code>pysnf_gt.py</code>)</h2>
+<p>The companion module <a href="https://github.com/cuttyusa66/PySNF/blob/trunk/pysnf_gt.py">pysnf_gt.py</a> computes Gain over Noise
+Temperature of an active unit under test by the CW-Ambient technique of
+[3].  It needs four measurements: the power into the probe, the ambient
+noise power out of the UUT (P1), the power out of the UUT with the probe
+radiating a CW tone from one pose P (P2), and a full dual-polarized scan
+that contains P.</p>
+<pre><code class="language-python">import numpy as np
+import pysnf as sf
+import pysnf_gt as gt
+
+# --- A synthetic measurement: z-dipole UUT (gain 1.5), T_sys = 437 K ---
+k_B, T_sys, B, P_in = gt.BOLTZMANN, 437.0, 2.0e6, 3.0e-4
+kA = 10.0
+dT = dP = 5.0
+thetas = np.linspace(0.0, np.pi, int(round(180.0/dT)) + 1)
+phis = np.linspace(0.0, 2.0*np.pi, int(round(360.0/dP)), endpoint=False)
+T, P = np.meshgrid(thetas, phis, indexing='ij')
+w = 0.75*np.exp(1j*kA)*(-1j/kA + 1/kA**2 + 1j/kA**3)*np.sin(T)   # [3] Eq. (26)
+G_elex, a_sf = 1.0e3, 0.37*np.exp(0.7j)        # unknown to the method
+ref = (18, 0)                                  # CW pose P: theta = 90 deg, phi = 0
+nearfield = {'E_theta': np.sqrt(2*P_in*G_elex)*a_sf*w,           # receiver values
+             'E_phi': np.zeros_like(w), 'dT': dT, 'dP': dP}
+p_ambient = k_B*T_sys*B*G_elex                                   # P1
+p_cw = P_in*abs(w[ref])**2*G_elex + p_ambient                    # P2
+
+# --- Gain-normalized probe pattern, [3] Eq. (27) ---
+probe = {'E_theta': np.sqrt(6)/2*np.cos(T)*np.cos(P),
+         'E_phi':  -np.sqrt(6)/2*np.sin(P), 'dT': dT, 'dP': dP}
+
+res = gt.g_over_t(nearfield, probe, kA, P_in, p_ambient, p_cw, B,
+                  ref_index=ref, ref_pol='theta', n_max=3, m_max=3, nu_max=1)
+print('peak G/T = {:.4f} dB/K'.format(10*np.log10(res['G_T'].max())))
+</code></pre>
+<p>Expected output: <code>peak G/T = -24.6439 dB/K</code>, i.e. <code>1.5 / 437</code>.</p>
+<ul>
+<li><strong>Probe gain.</strong> The probe pattern must carry its gain
+  (<code>|E_theta|² + |E_phi|²</code> = gain).  For a pattern normalized to 0 dB,
+  pass <code>probe_gain=</code> (linear) and it is rescaled.  No separate division
+  by the probe gain is needed, unlike [3] Eq. (19).</li>
+<li><strong>Receiver.</strong> The scan is complex receiver values with any constant
+  scale factor; it cancels.  Because the reference is taken from the scan
+  itself, there is no RMS / peak-power choice to make ([3] Eqs. (19) and
+  (23) coincide).  <code>p_in</code> must be true power in watts.</li>
+<li><strong>Output.</strong> <code>res['G_T_theta']</code>, <code>res['G_T_phi']</code>, <code>res['G_T']</code> (total)
+  in 1/K; pass <code>copol=(c_theta, c_phi)</code> for a specific polarization.</li>
+<li><code>gt.near_zone_correction</code> returns the factor N_SNF of [3] Eq. (24).</li>
+</ul>
+<p><code>python pysnf_gt.py</code> runs the module's own four checks.  They are
+synthetic: they verify the scale factors, not the assumptions of the
+CW-Ambient technique (UUT noise dominant, matched lines, stable ambient),
+which are listed in the module docstring.</p>
+<h2 id="conventions">Conventions</h2>
+<p>A condensed summary; see the module docstring of <code>pysnf.py</code> for full
+detail.</p>
+<ul>
+<li><strong>Time convention.</strong> <code>exp(-i*omega*t)</code> (Hansen / physics).  Outgoing
+  waves carry <code>h_n^{(1)}(kr) ~ e^{+ikr}/(kr)</code> at large <code>kr</code>.</li>
+<li><strong>Angles.</strong> Public functions accept <code>dtheta</code>, <code>dphi</code> in <strong>degrees</strong>;
+  internal spherical-wave-function evaluation uses <strong>radians</strong>.</li>
+<li><strong>DFT.</strong> Hansen uses the positive-exponent / no-normalization
+  forward transform — opposite of <code>numpy.fft</code>.  Use the internal
+  <code>_fft</code> / <code>_ifft</code> wrappers when porting formulas straight from
+  Hansen's text.</li>
+<li><strong>Probe.</strong> Default is an infinitely remote +x-polarized electric
+  Hertzian dipole.  Custom probes carry mu = +/-1 only (linearly
+  polarized convention); mu = 0 (z-oriented dipole) is not yet
+  supported.</li>
+<li><strong>Normalization.</strong> Far-field arrays are dipole-probe signals,
+  <code>(√6/4)·K</code>, unless <code>normalization='gain'</code> /
+  <code>probe_normalization='gain'</code> is passed (see
+  <a href="#gain-normalized-ideal-transform">Gain-normalized (ideal) transform</a>).</li>
+</ul>
+<h2 id="array-layout-cheat-sheet">Array layout cheat sheet</h2>
+<p>PySNF stores spherical-wave-domain arrays in dense layouts indexed by
+<code>(n, m, s)</code> triplets (or their <code>(n, mu, s)</code> / <code>(s, mu, nu)</code> variants):</p>
+<table>
+<thead>
+<tr>
+<th>Variable in code</th>
+<th>Hansen symbol</th>
+<th>Shape</th>
+<th>Indexing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>q_n_m_s</code> / <code>t_n_m_s</code></td>
+<td><code>T_{smn}</code> (transmitting)</td>
+<td><code>(n_max, 2*m_max+1, 2)</code></td>
+<td><code>[n-1, m + m_max, s-1]</code></td>
+</tr>
+<tr>
+<td><code>p_n_mu_s</code></td>
+<td><code>P_{s mu n}(kA)</code> (probe response)</td>
+<td><code>(n_max, 2, 2)</code></td>
+<td><code>[n-1, mu_idx, s-1]</code>, mu in {-1, +1}</td>
+</tr>
+<tr>
+<td><code>r_p</code></td>
+<td><code>R^p_{sigma mu nu}</code> (probe receive)</td>
+<td><code>(2, 2*mu_max+1, nu_max)</code></td>
+<td><code>[sigma-1, mu+mu_max, nu-1]</code></td>
+</tr>
+<tr>
+<td><code>c_s_n_sig_nu_mu</code></td>
+<td><code>C^{sn(c)}_{sigma mu nu}(kA)</code> (translation)</td>
+<td><code>(2, n_max, 2, nu_max, 2)</code></td>
+<td><code>[s-1, n-1, sigma-1, nu-1, mu_idx]</code></td>
+</tr>
+<tr>
+<td><code>deltas</code></td>
+<td><code>Delta^n_{m' m}</code></td>
+<td><code>(n_max+1, 2*n_max+1, 2*n_max+1)</code></td>
+<td><code>[n, m'+n_max, m+n_max]</code></td>
+</tr>
+<tr>
+<td><code>d</code> (rotation coeff)</td>
+<td><code>d^n_{mu m}(theta)</code></td>
+<td><code>(n_max, 2*mu_max+1, 2*m_max+1, T)</code></td>
+<td><code>[n-1, mu+mu_max, m+m_max, t]</code></td>
+</tr>
+<tr>
+<td><code>w_n_m_mu</code></td>
+<td><code>w_{nm}^{(mu)}</code> (4.92)</td>
+<td><code>(n_max, 2*m_max+1, 2)</code></td>
+<td><code>[n-1, m + m_max, mu_idx]</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>mu_idx</code>: <code>0</code> for <code>mu = -1</code>, <code>1</code> for <code>mu = +1</code>.  Spherical-wave coefficients are only
+defined for <code>|m| &lt;= n</code>; out-of-triangle entries of <code>q_n_m_s</code> must be zero
+(see <code>_check_m_le_n</code>).</p>
+<h2 id="public-api">Public API</h2>
+<p><strong>Transform pipeline</strong>
+- <code>nearfield2farfield</code> — measured scan -&gt; far-field pattern (one-shot);
+  takes both <code>normalization</code> and <code>probe_normalization</code>.
+- <code>field2wavecoeffs</code> — scan -&gt; spherical-wave coefficients <code>T_{smn}</code>;
+  <code>sampling='uniform' | 'latitude' | 'mfc'</code> selects the scan grid,
+  <code>probe_normalization='dipole' | 'gain'</code> the probe-pattern scaling.
+- <code>wavecoeffs2farfield_uniform</code> — <code>T_{smn}</code> -&gt; far-field on a uniform
+  (dtheta, dphi) grid (dipole output probe);
+  <code>normalization='dipole' | 'gain'</code> selects <code>(√6/4)·K</code> or <code>K</code>.
+- <code>wavecoeffs2farfield</code> — <code>T_{smn}</code> -&gt; far-field at arbitrary paired
+  (theta, phi) directions (no probe normalization).</p>
+<p><strong>G/T (<code>pysnf_gt.py</code>)</strong>
+- <code>g_over_t</code> — G/T of an active unit under test by the CW-Ambient
+  technique of [3].
+- <code>near_zone_correction</code> — the near-zone factor N_SNF of [3] Eq. (24).</p>
+<p><strong>Sampling grids</strong>
+- <code>sampling_grid</code> — sample locations of an MFC, latitude (sin θ) or
+  uniform grid.
+- <code>mfc_phi_counts</code> — phi samples per ring, MFC rule ([2] Eq. (15)).
+- <code>sin_theta_phi_counts</code> — phi samples per ring, sin θ rule.</p>
+<p><strong>Building blocks</strong>
+- <code>transmission_formula</code> — Hansen Eq. (3.10) probe-signal evaluation.
+- <code>farfield_pattern_functions</code> /
+  <code>incomplete_farfield_pattern_functions</code> — <code>K_{smn}(theta, phi)</code>.
+- <code>rotation_coefficients</code> — <code>d^n_{mu m}(theta)</code>.
+- <code>translation_coefficients</code> — <code>C^{sn(3)}_{sigma mu nu}(kA)</code>.
+- <code>delta_pyramid</code> — <code>Delta^n_{m' m}</code>.
+- <code>lpmn_norm</code> — normalized associated Legendre functions
+  (Hansen A1.25).
+- <code>sph_hankel_first_kind</code> — <code>h_n^{(1)}(x)</code> for n = 0 .. N.</p>
+<p><strong>Probes</strong>
+- <code>dipole_probe_response_constants</code> — ideal Hertzian dipole.
+- <code>probe_response_constants</code> — generic probe from <code>R^p</code> coefficients.
+- <code>reciprocity</code> — <code>T</code> &lt;-&gt; <code>R</code> via Hansen Eq. (2.104).
+- <code>rotate_wavecoeffs_about_axis</code> — rotate <code>T_{smn}</code> (currently x-axis
+  only).</p>
+<p><strong>Utilities</strong>
+- <code>singlesphere2doublesphere</code> — symmetry-extend a single-sphere scan
+  to a double sphere for FFT processing.
+- <code>interpft</code> — FFT-based phi-axis resample.
+- <code>db</code> — <code>20 log10 |a|</code>.
+- <code>plot_spherical_wave_coefficients_mag_db</code> — quick-look plot of
+  <code>|T_{smn}|</code> magnitudes.</p>
+<h2 id="references">References</h2>
+<p>[1] J. E. Hansen (ed.), <em>Spherical Near-Field Antenna Measurements</em>,
+IEE Electromagnetic Waves Series, vol. 26, Peter Peregrinus Ltd., 1988.</p>
+<p>[2] R. T. Cutshall and J. D. Lawrence, "Experimental Measurements Using
+the Uniform, Latitude, and Equally-Spaced Spherical Near-Field
+Measurement Grids," <em>AMTA 2015 Proceedings</em>.</p>
+<p>[3] R. T. Cutshall, J. Dobbins and M. N. Barr, "Measuring G/T with a
+Spherical Near-Field Antenna Measurement System via the CW-Ambient
+Technique," <em>2020 Antenna Measurement Techniques Association Symposium
+(AMTA)</em>, Newport, RI, USA, 2020, pp. 1-6.</p>
+<p>Cross-references in the source cite Hansen equation numbers (e.g.
+<code>[1], (4.135)</code>).  See <a href="https://github.com/cuttyusa66/PySNF/blob/trunk/HANSEN_INDEX.md">HANSEN_INDEX.md</a> for a
+Hansen-equation → PySNF-function lookup table.</p>
+<h2 id="whats-new-in-120">What's new in 1.2.0</h2>
+<ul>
+<li><strong>Gain normalization.</strong> <code>wavecoeffs2farfield_uniform</code> and
+  <code>nearfield2farfield</code> take <code>normalization='gain'</code> to return the absolute
+  far-field pattern <code>K</code> instead of the dipole-probe signal <code>(√6/4)·K</code>.
+  <code>field2wavecoeffs</code> and <code>nearfield2farfield</code> take
+  <code>probe_normalization='gain'</code> to accept a gain-normalized probe pattern.
+  Both default to <code>'dipole'</code>, so existing results are unchanged.</li>
+<li><strong>Self-test.</strong> Six checks added, including the closed-form
+  Hertzian-dipole case of [3].</li>
+<li><strong>G/T helpers.</strong> New companion module <code>pysnf_gt.py</code> with <code>g_over_t</code>
+  and <code>near_zone_correction</code>, implementing the CW-Ambient technique of
+  [3] (see <a href="#gt-measurements-pysnf_gtpy">G/T measurements</a>).</li>
+</ul>
+<h2 id="whats-new-in-110">What's new in 1.1.0</h2>
+<ul>
+<li><strong>Latitude and MFC sampling.</strong> <code>field2wavecoeffs</code> and
+  <code>nearfield2farfield</code> take a <code>sampling</code> argument; <code>sampling_grid</code>,
+  <code>mfc_phi_counts</code> and <code>sin_theta_phi_counts</code> are new.  The default
+  (<code>'uniform'</code>) is unchanged.</li>
+<li><strong>Accuracy above N ≈ 86 fixed.</strong> <code>lpmn_norm</code> scaled unnormalized
+  Legendre functions by a factorial ratio that underflows double
+  precision once <code>n + m</code> exceeds about 170.  Results were silently wrong
+  from N = 87 and meaningless from N = 89.  It now uses SciPy's
+  normalized recurrence; the uniform round trip is accurate to about
+  2e-13 at N = 180.  Results below N = 86 are unchanged to rounding.</li>
+<li><strong><code>lpmn_norm</code> at the poles.</strong> Exactly at theta = 0 and theta = pi the
+  function now returns Hansen's closed-form values.  Two outputs differ
+  from 1.0.1: the <code>m = 0</code> value at theta = pi for odd <code>n</code> (the sign was
+  wrong), and the <code>|m| = 1</code> theta-derivative at both poles (was NaN).
+  Neither was used by the transforms, so no transform result changes.</li>
+<li><strong>Output grid size.</strong> <code>wavecoeffs2farfield_uniform</code> sized its grid by
+  truncation, so at spacings such as <code>180/169</code> degrees (N = 168) it
+  returned one theta ring and one phi sample too few.  It now rounds.</li>
+<li><strong>Spurious warning removed.</strong> <code>translation_coefficients</code> no longer
+  raises "invalid value encountered in divide"; its output is unchanged.</li>
+</ul>
+<h2 id="self-test">Self-test</h2>
+<pre><code>python pysnf.py
+</code></pre>
+<p>runs 27 checks and ends with <code>=== 27 of 27 checks passed ===</code> (exit
+code 1 otherwise).  They cover the original round-trip and single-mode
+tests, the normalized Legendre functions against Hansen's formulas, a
+uniform round trip at N = 180, the latitude / MFC grids — including
+the worst-case antenna of [2] at N = 40 and N = 180 — and the
+gain-normalized Hertzian-dipole case of [3].  It takes a few
+seconds and needs about 1.6 GB of memory for the N = 180 cases.</p>
+<p>The G/T module has its own, separate self-test: <code>python pysnf_gt.py</code>
+runs 4 checks and ends with <code>=== 4 of 4 checks passed ===</code>.</p>
+<h2 id="license">License</h2>
+<p>PySNF is released under the MIT License.  See <a href="https://github.com/cuttyusa66/PySNF/blob/trunk/LICENSE">LICENSE</a> for
+the full text.  <code>SPDX-License-Identifier: MIT</code> applies to all source
+files in this repository.</p>
+</main>
+<footer>
+PySNF is MIT-licensed. Source: <a href="https://github.com/cuttyusa66/PySNF">github.com/cuttyusa66/PySNF</a>.
+Package: <a href="https://pypi.org/project/pysnf/">pypi.org/project/pysnf</a>.
+The original 2014 release (v0.1) remains on <a href="https://sourceforge.net/projects/pysnf/">SourceForge</a>.
+This page is generated from the repository README.
+</footer>
+</body>
+</html>
